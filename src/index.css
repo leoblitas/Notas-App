@@ -1,0 +1,49 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+[data-theme='light'] {
+  --color-fondo: #ffffff;
+  --color-superficie: #f4f4f5;
+  --color-texto: #18181b;
+  --color-texto-suave: #71717a;
+  --color-borde: #e4e4e7;
+  --color-acento: #2563eb;
+  --fuente-app: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --tamano-base: 16px;
+  --interlineado: 1.5;
+}
+
+[data-theme='dark'] {
+  --color-fondo: #121214;
+  --color-superficie: #1c1c1f;
+  --color-texto: #f4f4f5;
+  --color-texto-suave: #a1a1aa;
+  --color-borde: #2e2e33;
+}
+
+[data-theme='amoled'] {
+  --color-fondo: #000000;
+  --color-superficie: #0a0a0a;
+  --color-texto: #f4f4f5;
+  --color-texto-suave: #a1a1aa;
+  --color-borde: #1f1f23;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-fondo);
+  color: var(--color-texto);
+  font-family: var(--fuente-app);
+  font-size: var(--tamano-base);
+  line-height: var(--interlineado);
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+}
