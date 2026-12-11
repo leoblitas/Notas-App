@@ -13,9 +13,11 @@
   --fuente-app: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --tamano-base: 16px;
   --interlineado: 1.5;
+  color-scheme: light;
 }
 
 [data-theme='dark'] {
+  color-scheme: dark;
   --color-fondo: #121214;
   --color-superficie: #1c1c1f;
   --color-texto: #f4f4f5;
@@ -24,6 +26,7 @@
 }
 
 [data-theme='amoled'] {
+  color-scheme: dark;
   --color-fondo: #000000;
   --color-superficie: #0a0a0a;
   --color-texto: #f4f4f5;
@@ -54,4 +57,21 @@ body {
 
 .sin-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+.bloque-texto {
+  caret-color: var(--color-acento);
+  white-space: pre-wrap;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.bloque-texto:empty::before {
+  content: attr(data-placeholder);
+  color: var(--color-texto-suave);
+  pointer-events: none;
+}
+
+input[type='range'] {
+  accent-color: var(--color-acento);
 }

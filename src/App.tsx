@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
 import NoteEditorScreen from './components/NoteEditorScreen';
 import NoteListScreen from './components/NoteListScreen';
+import SettingsScreen from './components/SettingsScreen';
+import { iniciarAjustes } from './hooks/useSettings';
 import { deleteNote, finishEditing, flushPendingSaves, initNotes } from './services/notesService';
 
 export default function App() {
   const [noteAbiertaId, setNoteAbiertaId] = useState<string | null>(null);
+  const [ajustesAbiertos, setAjustesAbiertos] = useState(false);
   const noteAbiertaRef = useRef<string | null>(null);
+  const ajustesAbiertosRef = useRef(false);
 
   const abrirNota = useCallback((noteId: string) => {
     noteAbiertaRef.current = noteId;
@@ -32,6 +36,20 @@ export default function App() {
     noteAbiertaRef.current = null;
     setNoteAbiertaId(null);
     deleteNote(noteId);
+  }, []);
+
+  const abrirAjustes = useCallback(() => {
+    ajustesAbiertosRef.current = true;
+    setAjustesAbiertos(true);
+  }, []);
+
+  const cerrarAjustes = useCallback(() => {
+    ajustesAbiertosRef.current = false;
+    setAjustesAbiertos(false);
+  }, []);
+
+  useLayoutEffect(() => {
+    iniciarAjustes();
   }, []);
 
   useEffect(() => {
@@ -65,6 +83,8 @@ export default function App() {
     void CapacitorApp.addListener('backButton', () => {
       if (noteAbiertaRef.current !== null) {
         cerrarEditor();
+      } else if (ajustesAbiertosRef.current) {
+        cerrarAjustes();
       } else {
         void CapacitorApp.exitApp();
       }
@@ -84,13 +104,23 @@ export default function App() {
         void manejador.remove();
       });
     };
-  }, [cerrarEditor]);
+  }, [cerrarEditor, cerrarAjustes]);
 
   return (
     <>
       <div className={noteAbiertaId === null ? 'h-full' : 'hidden'}>
         <NoteListScreen onOpenNote={abrirNota} />
       </div>
+      {noteAbiertaId === null && !ajustesAbiertos && (
+        <button
+          type="button"
+          aria-label="Abrir ajustes"
+          onClick={abrirAjustes}
+          className="fixed right-3 top-[max(env(safe-area-inset-top),0.5rem)] z-20 flex h-10 w-10 items-center justify-center rounded-full bg-superficie text-xl text-texto"
+        >
+          ⚙
+        </button>
+      )}
       {noteAbiertaId !== null && (
         <NoteEditorScreen
           key={noteAbiertaId}
@@ -99,6 +129,7 @@ export default function App() {
           onDelete={eliminarNotaAbierta}
         />
       )}
+      {ajustesAbiertos && <SettingsScreen onClose={cerrarAjustes} />}
     </>
   );
 }
