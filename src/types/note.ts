@@ -65,11 +65,17 @@ export interface CellBorders {
   left: boolean;
 }
 
+export interface CellRef {
+  row: number;
+  col: number;
+}
+
 export interface TableCell {
   value: string;
   rowSpan: number;
   colSpan: number;
   hidden: boolean;
+  hiddenBy?: CellRef | null;
   bgColor: string | null;
   textColor: string | null;
   align: HorizontalAlign;

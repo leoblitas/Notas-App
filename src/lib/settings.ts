@@ -13,7 +13,7 @@ export interface Ajustes {
 
 export const TAMANO_MIN = 14;
 export const TAMANO_MAX = 20;
-export const INTERLINEADO_MIN = 1.2;
+export const INTERLINEADO_MIN = 1;
 export const INTERLINEADO_MAX = 2;
 export const INTERLINEADO_PASO = 0.1;
 

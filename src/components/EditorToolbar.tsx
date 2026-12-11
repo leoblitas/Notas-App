@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import { NOTE_COLORS } from '../lib/colors';
-import type { HorizontalAlign } from '../types/note';
+import type { CellBorderMode, HorizontalAlign } from '../types/note';
 
 interface EditorToolbarProps {
   visible: boolean;
@@ -19,9 +19,40 @@ interface EditorToolbarProps {
   onSubrayado: () => void;
   onColor: (color: string | null) => void;
   onAlinear: (alineacion: HorizontalAlign) => void;
+  peticionSelectorTabla: number;
+  contextoCelda: boolean;
+  modoCombinar: ModoCombinar;
+  onSiguienteCelda: () => void;
+  onAgregarFila: () => void;
+  onAgregarColumna: () => void;
+  onColorFondo: (color: string | null) => void;
+  onBordes: (modo: CellBorderMode) => void;
+  onCombinar: () => void;
+  onInsertarIgual: () => void;
 }
 
-type PanelAbierto = 'tabla' | 'color' | 'alineacion' | null;
+export type ModoCombinar = 'seleccionar' | 'combinar' | 'descombinar';
+
+type PanelAbierto = 'tabla' | 'color' | 'alineacion' | 'fondo' | 'bordes' | null;
+
+const COLORES_FONDO_CELDA: ReadonlyArray<{ nombre: string; valor: string }> = [
+  { nombre: 'Gris', valor: '#e5e7eb' },
+  { nombre: 'Rojo claro', valor: '#fecaca' },
+  { nombre: 'Naranja claro', valor: '#fed7aa' },
+  { nombre: 'Amarillo claro', valor: '#fef08a' },
+  { nombre: 'Verde claro', valor: '#bbf7d0' },
+  { nombre: 'Turquesa claro', valor: '#99f6e4' },
+  { nombre: 'Azul claro', valor: '#bfdbfe' },
+  { nombre: 'Morado claro', valor: '#e9d5ff' },
+  { nombre: 'Rosa claro', valor: '#fbcfe8' },
+];
+
+const OPCIONES_BORDES: ReadonlyArray<{ valor: CellBorderMode; nombre: string; icono: string }> = [
+  { valor: 'all', nombre: 'Todos', icono: '▦' },
+  { valor: 'outer', nombre: 'Exterior', icono: '▢' },
+  { valor: 'bottom', nombre: 'Inferior', icono: '▁' },
+  { valor: 'none', nombre: 'Sin bordes', icono: '◌' },
+];
 
 const MAX_FILAS_SELECTOR = 6;
 const MAX_COLUMNAS_SELECTOR = 6;
@@ -75,11 +106,47 @@ export default function EditorToolbar({
   onSubrayado,
   onColor,
   onAlinear,
+  peticionSelectorTabla,
+  contextoCelda,
+  modoCombinar,
+  onSiguienteCelda,
+  onAgregarFila,
+  onAgregarColumna,
+  onColorFondo,
+  onBordes,
+  onCombinar,
+  onInsertarIgual,
 }: EditorToolbarProps) {
   const [panel, setPanel] = useState<PanelAbierto>(null);
   const [izquierdaPanel, setIzquierdaPanel] = useState(8);
   const [seleccionTabla, setSeleccionTabla] = useState({ filas: 3, columnas: 3 });
   const envoltorio = useRef<HTMLDivElement>(null);
+  const desplazable = useRef<HTMLDivElement>(null);
+  const grupoCelda = useRef<HTMLDivElement>(null);
+  const selectorAtendido = useRef(0);
+
+  useEffect(() => {
+    if (visible && peticionSelectorTabla > selectorAtendido.current) {
+      selectorAtendido.current = peticionSelectorTabla;
+      setIzquierdaPanel(8);
+      setPanel('tabla');
+    }
+  }, [visible, peticionSelectorTabla]);
+
+  useEffect(() => {
+    const contenedor = desplazable.current;
+    if (!visible || !contenedor) {
+      return;
+    }
+    const destino = contextoCelda && grupoCelda.current ? grupoCelda.current.offsetLeft - 8 : 0;
+    contenedor.scrollTo({ left: Math.max(0, destino), behavior: 'smooth' });
+  }, [visible, contextoCelda]);
+
+  useEffect(() => {
+    if (!contextoCelda) {
+      setPanel((actual) => (actual === 'fondo' || actual === 'bordes' ? null : actual));
+    }
+  }, [contextoCelda]);
 
   if (!visible) {
     return null;
@@ -173,6 +240,46 @@ export default function EditorToolbar({
             </div>
           )}
 
+          {panel === 'fondo' && (
+            <div className="flex flex-wrap gap-2">
+              {COLORES_FONDO_CELDA.map((opcion) => (
+                <button
+                  key={opcion.valor}
+                  type="button"
+                  aria-label={`Fondo de celda ${opcion.nombre}`}
+                  onClick={() => ejecutar(() => onColorFondo(opcion.valor))}
+                  className="h-9 w-9 rounded-md border-2 border-borde"
+                  style={{ backgroundColor: opcion.valor }}
+                />
+              ))}
+              <button
+                type="button"
+                aria-label="Quitar fondo de celda"
+                onClick={() => ejecutar(() => onColorFondo(null))}
+                className="flex h-9 items-center rounded-md border-2 border-borde px-3 text-xs text-texto"
+              >
+                Sin fondo
+              </button>
+            </div>
+          )}
+
+          {panel === 'bordes' && (
+            <div className="grid grid-cols-2 gap-2">
+              {OPCIONES_BORDES.map((opcion) => (
+                <button
+                  key={opcion.valor}
+                  type="button"
+                  aria-label={`Bordes: ${opcion.nombre}`}
+                  onClick={() => ejecutar(() => onBordes(opcion.valor))}
+                  className="flex h-10 items-center justify-center gap-2 rounded-md bg-superficie text-sm text-texto"
+                >
+                  <span aria-hidden="true">{opcion.icono}</span>
+                  {opcion.nombre}
+                </button>
+              ))}
+            </div>
+          )}
+
           {panel === 'alineacion' && (
             <div className="flex gap-2">
               {OPCIONES_ALINEACION.map((opcion) => (
@@ -197,7 +304,10 @@ export default function EditorToolbar({
         </div>
       )}
 
-      <div className="sin-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1">
+      <div
+        ref={desplazable}
+        className="sin-scrollbar flex flex-nowrap items-center gap-1 overflow-x-auto px-2 py-1"
+      >
         <BotonBarra
           etiqueta="Insertar tabla"
           activo={panel === 'tabla'}
@@ -240,6 +350,49 @@ export default function EditorToolbar({
         >
           ≡
         </BotonBarra>
+        {contextoCelda && (
+          <div ref={grupoCelda} className="flex shrink-0 flex-nowrap items-center gap-1 border-l border-borde pl-2">
+            <BotonBarra etiqueta="Siguiente celda" onPulsar={() => ejecutar(onSiguienteCelda)}>
+              ⇥
+            </BotonBarra>
+            <BotonBarra etiqueta="Agregar fila abajo" onPulsar={() => ejecutar(onAgregarFila)}>
+              +Fila
+            </BotonBarra>
+            <BotonBarra etiqueta="Agregar columna a la derecha" onPulsar={() => ejecutar(onAgregarColumna)}>
+              +Col
+            </BotonBarra>
+            <BotonBarra
+              etiqueta="Color de fondo de celda"
+              activo={panel === 'fondo'}
+              onPulsar={(evento) => alternarPanel('fondo', evento)}
+            >
+              ◧
+            </BotonBarra>
+            <BotonBarra
+              etiqueta="Bordes de celda"
+              activo={panel === 'bordes'}
+              onPulsar={(evento) => alternarPanel('bordes', evento)}
+            >
+              ▦
+            </BotonBarra>
+            <BotonBarra
+              etiqueta={
+                modoCombinar === 'descombinar'
+                  ? 'Descombinar celdas'
+                  : modoCombinar === 'combinar'
+                    ? 'Combinar celdas seleccionadas'
+                    : 'Combinar celdas: elegir rango'
+              }
+              activo={modoCombinar === 'combinar'}
+              onPulsar={() => ejecutar(onCombinar)}
+            >
+              {modoCombinar === 'descombinar' ? '⧉ Descomb.' : '⧉ Combinar'}
+            </BotonBarra>
+            <BotonBarra etiqueta="Insertar signo igual para fórmula" onPulsar={() => ejecutar(onInsertarIgual)}>
+              =
+            </BotonBarra>
+          </div>
+        )}
       </div>
     </div>
   );

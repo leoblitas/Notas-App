@@ -6,14 +6,13 @@ import { HistorialBloques } from '../lib/blockHistory';
 import {
   asegurarBloqueFinalTexto,
   calcularNumeracion,
-  COLUMNAS_TABLA_PREDETERMINADAS,
   crearBloqueDivisor,
   crearBloqueImagen,
   crearBloqueTabla,
   crearBloqueTexto,
-  FILAS_TABLA_PREDETERMINADAS,
   normalizarBloques,
 } from '../lib/blocks';
+import type { TableBlock } from '../lib/blocks';
 import type { PeticionFoco } from '../lib/blocks';
 import {
   dividirEnCaret,
@@ -23,20 +22,37 @@ import {
 import { dispararCamara, dispararImagenPortapapeles } from '../lib/mediaTriggers';
 import type { ContextoMedia } from '../lib/mediaTriggers';
 import type { Atajo } from '../lib/shortcuts';
+import {
+  agregarColumnaDespues,
+  agregarFilaDespues,
+  anclaDe,
+  aplicarBordes,
+  bloqueDe,
+  combinarRango,
+  contarCeldasVisibles,
+  descombinarCelda,
+  expandirRango,
+  mapearRango,
+  rangoDeBloque,
+  siguienteCelda,
+} from '../lib/tableOps';
+import type { Rango } from '../lib/tableOps';
 import { plainTextToHtml } from '../lib/text';
 import { loadBlocks, saveBlocks, updateNote } from '../services/notesService';
 import type {
   Block,
   BlockContent,
+  CellBorderMode,
+  TableCell,
   HorizontalAlign,
   ImageBlockContent,
   OriginalScanAccordionContent,
-  TableBlockContent,
   TextBlockContent,
 } from '../types/note';
 import ColorPicker from './ColorPicker';
 import DividerBlockView from './DividerBlockView';
 import EditorToolbar from './EditorToolbar';
+import type { ModoCombinar } from './EditorToolbar';
 import ImageBlockView from './ImageBlockView';
 import ScanAccordionBlockView from './ScanAccordionBlockView';
 import TableBlockView from './TableBlockView';
@@ -89,6 +105,9 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
   const [cargado, setCargado] = useState(false);
   const [activo, setActivo] = useState<ObjetivoActivo | null>(null);
   const [peticion, setPeticion] = useState<PeticionFoco | null>(null);
+  const [rango, setRango] = useState<(Rango & { id: string }) | null>(null);
+  const [modoRango, setModoRango] = useState<string | null>(null);
+  const [peticionSelectorTabla, setPeticionSelectorTabla] = useState(0);
   const [historial] = useState(() => new HistorialBloques());
   const bloquesRef = useRef<Block[]>([]);
   const activoRef = useRef<ObjetivoActivo | null>(null);
@@ -126,10 +145,13 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
     [noteId],
   );
 
-  const pedirFoco = useCallback((id: string, posicion: 'inicio' | 'fin' | number): void => {
-    tokenRef.current += 1;
-    setPeticion({ id, posicion, token: tokenRef.current });
-  }, []);
+  const pedirFoco = useCallback(
+    (id: string, posicion: 'inicio' | 'fin' | number, celda?: { fila: number; col: number }): void => {
+      tokenRef.current += 1;
+      setPeticion({ id, posicion, token: tokenRef.current, fila: celda?.fila, col: celda?.col });
+    },
+    [],
+  );
 
   const atenderFoco = useCallback((token: number): void => {
     setPeticion((actual) => (actual !== null && actual.token === token ? null : actual));
@@ -211,9 +233,8 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
 
     if (atajo.kind === 'tabla') {
       cambiarContenido(id, { ...bloque.content, html: '', text: '' }, true);
-      const tabla = crearBloqueTabla(noteId, FILAS_TABLA_PREDETERMINADAS, COLUMNAS_TABLA_PREDETERMINADAS);
-      insertarDespues(id, [tabla]);
-      pedirFoco(tabla.id, 'inicio');
+      pedirFoco(id, 'inicio');
+      setPeticionSelectorTabla((anterior) => anterior + 1);
       return;
     }
 
@@ -505,20 +526,161 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
     document.execCommand('foreColor', false, color);
   }
 
+  function tablaActiva(): { bloque: TableBlock; objetivo: Extract<ObjetivoActivo, { tipo: 'tabla' }> } | null {
+    const objetivo = activoRef.current;
+    if (!objetivo || objetivo.tipo !== 'tabla') {
+      return null;
+    }
+    const bloque = bloquesRef.current.find((candidato) => candidato.id === objetivo.id);
+    if (!bloque || bloque.type !== 'table') {
+      return null;
+    }
+    return { bloque, objetivo };
+  }
+
+  function rangoObjetivo(bloque: TableBlock, objetivo: { fila: number; col: number }): Rango {
+    if (rango !== null && rango.id === bloque.id) {
+      return expandirRango(bloque.content.cells, rango);
+    }
+    return rangoDeBloque(bloqueDe(bloque.content.cells, objetivo.fila, objetivo.col));
+  }
+
   function modificarCeldaActiva(
     objetivo: Extract<ObjetivoActivo, { tipo: 'tabla' }>,
-    transformar: (celda: TableBlockContent['cells'][number][number]) => TableBlockContent['cells'][number][number],
+    transformar: (celda: TableCell) => TableCell,
   ): void {
     const bloque = bloquesRef.current.find((candidato) => candidato.id === objetivo.id);
     if (!bloque || bloque.type !== 'table') {
       return;
     }
-    const celdas = bloque.content.cells.map((fila, indiceFila) =>
-      indiceFila === objetivo.fila
-        ? fila.map((celda, indiceCol) => (indiceCol === objetivo.col ? transformar(celda) : celda))
-        : fila,
-    );
+    const area = rangoObjetivo(bloque, objetivo);
+    const celdas = mapearRango(bloque.content.cells, area, transformar);
     cambiarContenido(objetivo.id, { ...bloque.content, cells: celdas }, true);
+  }
+
+  function siguienteCeldaTabla(): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    const { bloque, objetivo } = actual;
+    const resultado = siguienteCelda(bloque.content, objetivo.fila, objetivo.col);
+    if (resultado.tabla !== bloque.content) {
+      cambiarContenido(bloque.id, resultado.tabla, true);
+    }
+    setRango(null);
+    setModoRango(null);
+    pedirFoco(bloque.id, 'fin', { fila: resultado.fila, col: resultado.col });
+  }
+
+  function agregarFilaTabla(): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    const { bloque, objetivo } = actual;
+    const area = rangoObjetivo(bloque, objetivo);
+    cambiarContenido(bloque.id, agregarFilaDespues(bloque.content, area.r2), true);
+    setRango(null);
+    setModoRango(null);
+  }
+
+  function agregarColumnaTabla(): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    const { bloque, objetivo } = actual;
+    const area = rangoObjetivo(bloque, objetivo);
+    cambiarContenido(bloque.id, agregarColumnaDespues(bloque.content, area.c2), true);
+    setRango(null);
+    setModoRango(null);
+  }
+
+  function aplicarColorFondo(color: string | null): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    modificarCeldaActiva(actual.objetivo, (celda) => ({ ...celda, bgColor: color }));
+  }
+
+  function aplicarModoBordes(modo: CellBorderMode): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    const { bloque, objetivo } = actual;
+    const area = rangoObjetivo(bloque, objetivo);
+    cambiarContenido(
+      bloque.id,
+      { ...bloque.content, cells: aplicarBordes(bloque.content.cells, area, modo) },
+      true,
+    );
+  }
+
+  function accionCombinar(): void {
+    const actual = tablaActiva();
+    if (!actual) {
+      return;
+    }
+    const { bloque, objetivo } = actual;
+    const celdas = bloque.content.cells;
+
+    if (rango !== null && rango.id === bloque.id) {
+      const area = expandirRango(celdas, rango);
+      setRango(null);
+      setModoRango(null);
+      if (contarCeldasVisibles(celdas, area) < 2) {
+        return;
+      }
+      cambiarContenido(bloque.id, { ...bloque.content, cells: combinarRango(celdas, area) }, true);
+      pedirFoco(bloque.id, 'fin', { fila: area.r1, col: area.c1 });
+      return;
+    }
+
+    const ancla = anclaDe(celdas, objetivo.fila, objetivo.col);
+    const principal = celdas[ancla.row][ancla.col];
+    if (principal.rowSpan > 1 || principal.colSpan > 1) {
+      cambiarContenido(
+        bloque.id,
+        { ...bloque.content, cells: descombinarCelda(celdas, ancla.row, ancla.col) },
+        true,
+      );
+      setModoRango(null);
+      return;
+    }
+
+    setModoRango((actualModo) => (actualModo === bloque.id ? null : bloque.id));
+  }
+
+  function elegirFinRango(id: string, fila: number, col: number): void {
+    const actual = tablaActiva();
+    if (!actual || actual.bloque.id !== id) {
+      setModoRango(null);
+      return;
+    }
+    const area = expandirRango(actual.bloque.content.cells, {
+      r1: actual.objetivo.fila,
+      c1: actual.objetivo.col,
+      r2: fila,
+      c2: col,
+    });
+    setRango({ id, ...area });
+    setModoRango(null);
+  }
+
+  function insertarIgual(): void {
+    const campo = document.activeElement;
+    if (!(campo instanceof HTMLInputElement) || campo.dataset.celda === undefined) {
+      return;
+    }
+    if (campo.value === '' || campo.value.startsWith('=')) {
+      document.execCommand('insertText', false, '=');
+      return;
+    }
+    campo.setSelectionRange(0, 0);
+    document.execCommand('insertText', false, '=');
   }
 
   function alinear(alineacion: HorizontalAlign): void {
@@ -571,6 +733,8 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
 
   const alEnfocarCelda = useCallback((id: string, fila: number, col: number): void => {
     setActivo({ id, tipo: 'tabla', fila, col });
+    setRango(null);
+    setModoRango(null);
   }, []);
 
   const alEnfocarLeyenda = useCallback((id: string): void => {
@@ -618,6 +782,19 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
     alineacionActiva = bloqueActivo.content.align;
   } else if (bloqueActivo && bloqueActivo.type === 'table' && activo && activo.tipo === 'tabla') {
     alineacionActiva = bloqueActivo.content.cells[activo.fila]?.[activo.col]?.align ?? 'left';
+  }
+
+  let modoCombinar: ModoCombinar = 'seleccionar';
+  if (bloqueActivo && bloqueActivo.type === 'table' && activo && activo.tipo === 'tabla') {
+    if (rango !== null && rango.id === bloqueActivo.id) {
+      modoCombinar = 'combinar';
+    } else {
+      const ancla = anclaDe(bloqueActivo.content.cells, activo.fila, activo.col);
+      const principal = bloqueActivo.content.cells[ancla.row]?.[ancla.col];
+      if (principal && (principal.rowSpan > 1 || principal.colSpan > 1)) {
+        modoCombinar = 'descombinar';
+      }
+    }
   }
 
   const primerTextoId = bloques.find((bloque) => bloque.type === 'text')?.id;
@@ -722,11 +899,15 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
                           ? { fila: activo.fila, col: activo.col }
                           : null
                       }
+                      rango={rango !== null && rango.id === bloque.id ? rango : null}
+                      modoRango={modoRango === bloque.id}
                       peticionFoco={peticion}
                       onFocoAtendido={atenderFoco}
                       onFoco={alEnfocarCelda}
                       onDesenfoque={alDesenfocar}
                       onCambio={(id, contenido, forzar) => cambiarContenido(id, contenido, forzar)}
+                      onSiguienteCelda={siguienteCeldaTabla}
+                      onElegirFinRango={elegirFinRango}
                     />
                   </MarcoBloque>
                 );
@@ -807,6 +988,16 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
         onSubrayado={() => formatoEnLinea('underline')}
         onColor={aplicarColor}
         onAlinear={alinear}
+        peticionSelectorTabla={peticionSelectorTabla}
+        contextoCelda={activo !== null && activo.tipo === 'tabla'}
+        modoCombinar={modoCombinar}
+        onSiguienteCelda={siguienteCeldaTabla}
+        onAgregarFila={agregarFilaTabla}
+        onAgregarColumna={agregarColumnaTabla}
+        onColorFondo={aplicarColorFondo}
+        onBordes={aplicarModoBordes}
+        onCombinar={accionCombinar}
+        onInsertarIgual={insertarIgual}
       />
     </div>
   );

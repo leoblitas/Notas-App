@@ -18,6 +18,7 @@ export const FORMULA_ERRORS = {
   CYCLE: '#CICLO!',
   NA: '#N/D',
   MERGED: '#RANGO_COMBINADO',
+  SPILL: '#DESBORDE!',
 } as const;
 
 export class FormulaError extends Error {
@@ -370,6 +371,9 @@ function obtenerCelda(celdas: TableCell[][], fila: number, col: number): TableCe
 
 function valorCelda(ctx: Contexto, fila: number, col: number): Scalar {
   const celda = obtenerCelda(ctx.cells, fila, col);
+  if (celda.hidden) {
+    return '';
+  }
   const clave = `${fila}:${col}`;
 
   const enCache = ctx.cache.get(clave);
@@ -683,9 +687,74 @@ function mostrarCelda(ctx: Contexto, fila: number, col: number): string {
   }
 }
 
-export function computeTableDisplay(tabla: TableBlockContent): string[][] {
+export interface TableView {
+  display: string[][];
+  spilled: boolean[][];
+}
+
+export function computeTableView(tabla: TableBlockContent): TableView {
   const ctx: Contexto = { cells: tabla.cells, cache: new Map(), visiting: new Set() };
-  return tabla.cells.map((fila, indiceFila) =>
+  const filas = tabla.cells.length;
+  const display = tabla.cells.map((fila, indiceFila) =>
     fila.map((_, indiceColumna) => mostrarCelda(ctx, indiceFila, indiceColumna)),
   );
+  const spilled = tabla.cells.map((fila) => fila.map(() => false));
+  const reclamada = tabla.cells.map((fila) => fila.map(() => false));
+
+  for (let fila = 0; fila < filas; fila += 1) {
+    for (let col = 0; col < tabla.cells[fila].length; col += 1) {
+      const celda = tabla.cells[fila][col];
+      if (celda.hidden || !celda.value.startsWith('=')) {
+        continue;
+      }
+
+      let valor: Value;
+      try {
+        valor = evaluar(new Parser(tokenize(celda.value.slice(1))).parse(), ctx);
+      } catch {
+        continue;
+      }
+      if (!esMatriz(valor)) {
+        continue;
+      }
+
+      const datos = valor.rows;
+      const alto = datos.length;
+      const ancho = datos[0]?.length ?? 0;
+      if (alto * ancho <= 1) {
+        continue;
+      }
+
+      let libre = fila + alto <= filas && col + ancho <= tabla.cells[fila].length;
+      for (let i = 0; libre && i < alto; i += 1) {
+        for (let j = 0; libre && j < ancho; j += 1) {
+          if (i === 0 && j === 0) {
+            continue;
+          }
+          const destino = tabla.cells[fila + i][col + j];
+          if (destino.hidden || destino.value.trim() !== '' || reclamada[fila + i][col + j]) {
+            libre = false;
+          }
+        }
+      }
+
+      if (!libre) {
+        display[fila][col] = FORMULA_ERRORS.SPILL;
+        continue;
+      }
+      for (let i = 0; i < alto; i += 1) {
+        for (let j = 0; j < ancho; j += 1) {
+          display[fila + i][col + j] = formatearEscalar(datos[i][j]);
+          reclamada[fila + i][col + j] = true;
+          spilled[fila + i][col + j] = i !== 0 || j !== 0;
+        }
+      }
+    }
+  }
+
+  return { display, spilled };
+}
+
+export function computeTableDisplay(tabla: TableBlockContent): string[][] {
+  return computeTableView(tabla).display;
 }

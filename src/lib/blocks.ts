@@ -21,6 +21,8 @@ export interface PeticionFoco {
   id: string;
   posicion: 'inicio' | 'fin' | number;
   token: number;
+  fila?: number;
+  col?: number;
 }
 
 export const FILAS_TABLA_PREDETERMINADAS = 3;
@@ -31,13 +33,14 @@ export function esBloqueTexto(bloque: Block): bloque is TextBlock {
   return bloque.type === 'text';
 }
 
-function crearCelda(): TableCell {
+export function crearCelda(): TableCell {
   const bordes: CellBorders = { top: true, right: true, bottom: true, left: true };
   return {
     value: '',
     rowSpan: 1,
     colSpan: 1,
     hidden: false,
+    hiddenBy: null,
     bgColor: null,
     textColor: null,
     align: 'left',
