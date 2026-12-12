@@ -5,6 +5,9 @@ import NoteEditorScreen from './components/NoteEditorScreen';
 import NoteListScreen from './components/NoteListScreen';
 import SettingsScreen from './components/SettingsScreen';
 import { iniciarAjustes } from './hooks/useSettings';
+import { consumirAtras } from './lib/backStack';
+import { iniciarColaIa } from './services/aiQueueService';
+import { registrarDisparadoresMedia } from './services/imageService';
 import { deleteNote, finishEditing, flushPendingSaves, initNotes } from './services/notesService';
 
 export default function App() {
@@ -56,6 +59,14 @@ export default function App() {
     void initNotes();
   }, []);
 
+  useEffect(() => registrarDisparadoresMedia(), []);
+
+  useEffect(() => {
+    void iniciarColaIa().catch((error: unknown) => {
+      console.error('No se pudo iniciar la cola de IA', error);
+    });
+  }, []);
+
   useEffect(() => {
     const guardar = (): void => {
       void flushPendingSaves();
@@ -81,6 +92,9 @@ export default function App() {
     });
 
     void CapacitorApp.addListener('backButton', () => {
+      if (consumirAtras()) {
+        return;
+      }
       if (noteAbiertaRef.current !== null) {
         cerrarEditor();
       } else if (ajustesAbiertosRef.current) {

@@ -10,8 +10,11 @@ import {
   OPCIONES_TEMA,
   TAMANO_MAX,
   TAMANO_MIN,
+  MODELO_GEMINI_POR_DEFECTO,
   guardarGeminiApiKey,
+  guardarGeminiModelo,
   leerGeminiApiKey,
+  leerGeminiModelo,
 } from '../lib/settings';
 
 interface SettingsScreenProps {
@@ -33,6 +36,8 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
   const [claveGuardada, setClaveGuardada] = useState(false);
   const [claveVisible, setClaveVisible] = useState(false);
   const [mensajeClave, setMensajeClave] = useState<string | null>(null);
+  const [modelo, setModelo] = useState(MODELO_GEMINI_POR_DEFECTO);
+  const [mensajeModelo, setMensajeModelo] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelado = false;
@@ -42,10 +47,28 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
         setClaveGuardada(valor !== '');
       }
     });
+    void leerGeminiModelo().then((valor) => {
+      if (!cancelado) {
+        setModelo(valor);
+      }
+    });
     return () => {
       cancelado = true;
     };
   }, []);
+
+  async function guardarModelo(restablecer: boolean): Promise<void> {
+    try {
+      const nuevo = restablecer ? MODELO_GEMINI_POR_DEFECTO : modelo.trim().replace(/^models\//, '');
+      await guardarGeminiModelo(nuevo);
+      const vigente = await leerGeminiModelo();
+      setModelo(vigente);
+      setMensajeModelo(`Modelo en uso: ${vigente}.`);
+    } catch (error) {
+      console.error('No se pudo guardar el modelo', error);
+      setMensajeModelo('No se pudo guardar el modelo. Inténtalo de nuevo.');
+    }
+  }
 
   async function guardarClave(): Promise<void> {
     try {
@@ -260,6 +283,48 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
           {mensajeClave !== null && (
             <p role="status" className="mt-2 text-sm text-suave">
               {mensajeClave}
+            </p>
+          )}
+          <label className="mt-5 block text-sm text-texto">
+            Modelo de Gemini
+            <input
+              type="text"
+              value={modelo}
+              onChange={(evento) => {
+                setModelo(evento.target.value);
+                setMensajeModelo(null);
+              }}
+              placeholder={MODELO_GEMINI_POR_DEFECTO}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="done"
+              className="mt-2 w-full rounded-lg border border-borde bg-superficie px-3 py-2 text-texto outline-none placeholder:text-suave"
+            />
+          </label>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                void guardarModelo(false);
+              }}
+              className="rounded-full bg-acento px-4 py-2 text-sm text-white"
+            >
+              Guardar modelo
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void guardarModelo(true);
+              }}
+              className="rounded-full border border-borde px-4 py-2 text-sm text-texto"
+            >
+              Restablecer
+            </button>
+          </div>
+          {mensajeModelo !== null && (
+            <p role="status" className="mt-2 text-sm text-suave">
+              {mensajeModelo}
             </p>
           )}
           <p className="mt-3 text-xs text-suave">

@@ -99,6 +99,21 @@ export function crearBloqueDivisor(noteId: string): DividerBlock {
   };
 }
 
+export function crearBloqueAcordeonEscaneo(
+  noteId: string,
+  imageUris: string[],
+  queueId: string | null,
+): AccordionBlock {
+  return {
+    id: newId(),
+    noteId,
+    position: 0,
+    type: 'original_scan_accordion',
+    content: { imageUris, collapsed: true, queueId },
+    updatedAt: Date.now(),
+  };
+}
+
 export function crearBloqueImagen(noteId: string, contenido: ImageBlockContent): ImageBlock {
   return {
     id: newId(),

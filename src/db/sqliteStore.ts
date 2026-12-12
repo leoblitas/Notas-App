@@ -1,6 +1,6 @@
 import { CapacitorSQLite, SQLiteConnection } from '@capacitor-community/sqlite';
 import type { SQLiteDBConnection } from '@capacitor-community/sqlite';
-import type { BlockRow, NoteRow } from '../types/note';
+import type { AiQueueRow, BlockRow, NoteRow } from '../types/note';
 import { DB_NAME, SCHEMA_SQL } from './schema';
 import type { NotesStore } from './store';
 
@@ -20,6 +20,15 @@ const UPSERT_NOTE_SQL = `INSERT INTO notes
 const INSERT_BLOCK_SQL = `INSERT INTO blocks
   (id, note_id, position, type, content_json, updated_at)
   VALUES (?, ?, ?, ?, ?, ?)`;
+
+const UPSERT_AI_QUEUE_SQL = `INSERT INTO ai_queue
+  (id, note_id, image_uris_json, status, created_at)
+  VALUES (?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    note_id = excluded.note_id,
+    image_uris_json = excluded.image_uris_json,
+    status = excluded.status,
+    created_at = excluded.created_at`;
 
 async function abrirConexion(): Promise<SQLiteDBConnection> {
   const sqlite = new SQLiteConnection(CapacitorSQLite);
@@ -98,6 +107,23 @@ export async function openSqliteStore(): Promise<NotesStore> {
         ...rows.map((row) => ({ statement: INSERT_BLOCK_SQL, values: blockValues(row) })),
       ];
       await db.executeSet(sentencias, true);
+    },
+
+    async listAiQueue(): Promise<AiQueueRow[]> {
+      const resultado = await db.query('SELECT * FROM ai_queue ORDER BY created_at ASC');
+      return (resultado.values ?? []) as AiQueueRow[];
+    },
+
+    async upsertAiQueue(row: AiQueueRow): Promise<void> {
+      await db.run(
+        UPSERT_AI_QUEUE_SQL,
+        [row.id, row.note_id, row.image_uris_json, row.status, row.created_at],
+        false,
+      );
+    },
+
+    async deleteAiQueue(id: string): Promise<void> {
+      await db.run('DELETE FROM ai_queue WHERE id = ?', [id], false);
     },
   };
 }

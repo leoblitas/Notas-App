@@ -62,6 +62,9 @@ export const COLORES_ACENTO: ReadonlyArray<{ nombre: string; valor: string }> = 
 
 const CLAVE_AJUSTES = 'apuntes.ajustes';
 const CLAVE_GEMINI = 'apuntes.gemini_api_key';
+const CLAVE_GEMINI_MODELO = 'apuntes.gemini_model';
+
+export const MODELO_GEMINI_POR_DEFECTO = 'gemini-3.5-flash';
 const CLAVE_CACHE_LOCAL = 'apuntes.ajustes.cache';
 
 function limitar(valor: number, minimo: number, maximo: number): number {
@@ -149,6 +152,26 @@ export async function leerGeminiApiKey(): Promise<string> {
     console.error('No se pudo leer la API Key de Gemini', error);
     return '';
   }
+}
+
+export async function leerGeminiModelo(): Promise<string> {
+  try {
+    const { value } = await Preferences.get({ key: CLAVE_GEMINI_MODELO });
+    const limpio = (value ?? '').trim();
+    return limpio === '' ? MODELO_GEMINI_POR_DEFECTO : limpio;
+  } catch (error) {
+    console.error('No se pudo leer el modelo de Gemini', error);
+    return MODELO_GEMINI_POR_DEFECTO;
+  }
+}
+
+export async function guardarGeminiModelo(modelo: string): Promise<void> {
+  const limpio = modelo.trim().replace(/^models\//, '');
+  if (limpio === '' || limpio === MODELO_GEMINI_POR_DEFECTO) {
+    await Preferences.remove({ key: CLAVE_GEMINI_MODELO });
+    return;
+  }
+  await Preferences.set({ key: CLAVE_GEMINI_MODELO, value: limpio });
 }
 
 export async function guardarGeminiApiKey(clave: string): Promise<void> {

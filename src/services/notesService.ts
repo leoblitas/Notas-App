@@ -22,6 +22,7 @@ const blocksByNote = new Map<string, Block[]>();
 const dirtyNotes = new Set<string>();
 const dirtyBlocks = new Set<string>();
 const listeners = new Set<() => void>();
+const blockListeners = new Map<string, Set<() => void>>();
 const searchIndex = new SearchIndex();
 
 let store: NotesStore | null = null;
@@ -259,6 +260,42 @@ export async function loadBlocks(noteId: string): Promise<Block[]> {
   }
   blocksByNote.set(noteId, bloques);
   return bloques;
+}
+
+export function getNotesStore(): NotesStore | null {
+  return store;
+}
+
+export function subscribeBlocks(noteId: string, listener: () => void): () => void {
+  let grupo = blockListeners.get(noteId);
+  if (!grupo) {
+    grupo = new Set();
+    blockListeners.set(noteId, grupo);
+  }
+  grupo.add(listener);
+  return () => {
+    const actual = blockListeners.get(noteId);
+    if (actual) {
+      actual.delete(listener);
+      if (actual.size === 0) {
+        blockListeners.delete(noteId);
+      }
+    }
+  };
+}
+
+export async function mutateBlocks(
+  noteId: string,
+  transformar: (bloques: Block[]) => Block[],
+): Promise<boolean> {
+  await initNotes();
+  if (!notesById.has(noteId)) {
+    return false;
+  }
+  const actuales = await loadBlocks(noteId);
+  saveBlocks(noteId, transformar(actuales));
+  blockListeners.get(noteId)?.forEach((listener) => listener());
+  return true;
 }
 
 export function saveBlocks(noteId: string, bloques: Block[]): void {

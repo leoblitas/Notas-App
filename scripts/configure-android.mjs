@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -88,6 +88,40 @@ const INTENT_COMPARTIR = `
             </intent-filter>
 `;
 
+const RUTAS_FILE_PROVIDER = `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <external-files-path name="my_files" path="." />
+    <cache-path name="my_cache_images" path="." />
+    <files-path name="my_internal_files" path="." />
+</paths>
+`;
+
+const CONSULTA_CAMARA = `    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+`;
+
+const PROVEEDOR_ARCHIVOS = `
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="\${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths"></meta-data>
+        </provider>
+`;
+
+function configurarFileProvider() {
+  const carpeta = join(android, 'app', 'src', 'main', 'res', 'xml');
+  mkdirSync(carpeta, { recursive: true });
+  escribir(join(carpeta, 'file_paths.xml'), RUTAS_FILE_PROVIDER);
+}
+
 function configurarManifest() {
   const ruta = join(android, 'app', 'src', 'main', 'AndroidManifest.xml');
   let texto = leer(ruta);
@@ -106,6 +140,14 @@ function configurarManifest() {
     texto = texto.replace(/(\s*)<\/activity>/, `\n${INTENT_COMPARTIR}$1</activity>`);
   }
 
+  if (!texto.includes('android.media.action.IMAGE_CAPTURE')) {
+    texto = texto.replace('<application', `${CONSULTA_CAMARA}\n    <application`);
+  }
+
+  if (!texto.includes('androidx.core.content.FileProvider')) {
+    texto = texto.replace('</application>', `${PROVEEDOR_ARCHIVOS}    </application>`);
+  }
+
   if (!texto.includes('android:usesCleartextTraffic')) {
     texto = texto.replace('<application', '<application\n        android:usesCleartextTraffic="false"');
   }
@@ -117,6 +159,9 @@ configurarVariables();
 configurarGradleRaiz();
 configurarWrapper();
 configurarGradleProperties();
+configurarFileProvider();
 configurarManifest();
 
-console.log('Android configurado: minSdk 24, compileSdk 35, targetSdk 35, permisos e intents de compartir.');
+console.log(
+  'Android configurado: minSdk 24, compileSdk 35, targetSdk 35, permisos, cámara, FileProvider e intents de compartir.',
+);

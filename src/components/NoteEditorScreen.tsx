@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { useColaIa } from '../hooks/useAiQueue';
 import { useKeyboardOffset } from '../hooks/useKeyboardOffset';
 import { useNote } from '../hooks/useNotes';
 import { HistorialBloques } from '../lib/blockHistory';
@@ -38,7 +39,8 @@ import {
 } from '../lib/tableOps';
 import type { Rango } from '../lib/tableOps';
 import { plainTextToHtml } from '../lib/text';
-import { loadBlocks, saveBlocks, updateNote } from '../services/notesService';
+import { descartarEscaneoPendiente, reintentarCola } from '../services/aiQueueService';
+import { loadBlocks, saveBlocks, subscribeBlocks, updateNote } from '../services/notesService';
 import type {
   Block,
   BlockContent,
@@ -55,6 +57,7 @@ import EditorToolbar from './EditorToolbar';
 import type { ModoCombinar } from './EditorToolbar';
 import ImageBlockView from './ImageBlockView';
 import ScanAccordionBlockView from './ScanAccordionBlockView';
+import ScanSessionScreen from './ScanSessionScreen';
 import TableBlockView from './TableBlockView';
 import TagEditor from './TagEditor';
 import TextBlockView from './TextBlockView';
@@ -108,6 +111,8 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
   const [rango, setRango] = useState<(Rango & { id: string }) | null>(null);
   const [modoRango, setModoRango] = useState<string | null>(null);
   const [peticionSelectorTabla, setPeticionSelectorTabla] = useState(0);
+  const [escaneando, setEscaneando] = useState(false);
+  const pendientesIa = useColaIa(noteId);
   const [historial] = useState(() => new HistorialBloques());
   const bloquesRef = useRef<Block[]>([]);
   const activoRef = useRef<ObjetivoActivo | null>(null);
@@ -135,6 +140,18 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
       cancelado = true;
     };
   }, [noteId]);
+
+  useEffect(
+    () =>
+      subscribeBlocks(noteId, () => {
+        void loadBlocks(noteId).then((actuales) => {
+          const normalizados = normalizarBloques(noteId, actuales);
+          bloquesRef.current = normalizados.bloques;
+          setBloques(normalizados.bloques);
+        });
+      }),
+    [noteId],
+  );
 
   const aplicar = useCallback(
     (siguientes: Block[]): void => {
@@ -370,25 +387,41 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
       insertarImagen: (contenido: ImageBlockContent, despuesDe: string | null): string => {
         const bloque = crearBloqueImagen(noteId, contenido);
         insertarDespues(despuesDe, [bloque]);
+        const lista = bloquesRef.current;
+        const siguiente = lista[lista.findIndex((candidato) => candidato.id === bloque.id) + 1];
+        if (siguiente && siguiente.type === 'text') {
+          pedirFoco(siguiente.id, 'inicio');
+        }
         return bloque.id;
       },
     };
   }
 
+  function avisarErrorMedia(error: unknown): void {
+    console.error('Error al insertar la imagen', error);
+    window.alert(error instanceof Error ? error.message : 'No se pudo insertar la imagen.');
+  }
+
   function manejarPegarImagen(_id: string, imagen: Blob): void {
-    void dispararImagenPortapapeles(crearContextoMedia(), imagen).then((atendido) => {
-      if (!atendido) {
-        window.alert('El pegado de imágenes aún no está habilitado en esta versión.');
-      }
-    });
+    const contexto = crearContextoMedia();
+    dispararImagenPortapapeles(contexto, imagen)
+      .then((atendido) => {
+        if (!atendido) {
+          window.alert('El pegado de imágenes no está disponible en este momento.');
+        }
+      })
+      .catch(avisarErrorMedia);
   }
 
   function accionCamara(): void {
-    void dispararCamara(crearContextoMedia()).then((atendido) => {
-      if (!atendido) {
-        window.alert('La cámara directa aún no está habilitada en esta versión.');
-      }
-    });
+    const contexto = crearContextoMedia();
+    dispararCamara(contexto)
+      .then((atendido) => {
+        if (!atendido) {
+          window.alert('La cámara directa no está disponible en este momento.');
+        }
+      })
+      .catch(avisarErrorMedia);
   }
 
   async function accionPegar(): Promise<void> {
@@ -814,6 +847,13 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
         <div className="flex items-center gap-1">
           <button
             type="button"
+            onClick={() => setEscaneando(true)}
+            className="rounded-full bg-superficie px-3 py-1.5 text-sm text-texto"
+          >
+            Escanear
+          </button>
+          <button
+            type="button"
             aria-pressed={nota.isPinned}
             onClick={() => updateNote(noteId, { isPinned: !nota.isPinned })}
             className={`rounded-full px-3 py-1.5 text-sm ${
@@ -831,6 +871,44 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
           </button>
         </div>
       </header>
+
+      {pendientesIa.length > 0 && (
+        <div role="status" className="shrink-0 border-b border-borde bg-superficie px-4 py-2 text-sm text-texto">
+          {pendientesIa.map(({ item, error }) => (
+            <div key={item.id} className="flex items-center justify-between gap-2 py-0.5">
+              <span>
+                {item.status === 'failed'
+                  ? `Error de IA: ${error ?? 'no se pudo procesar el escaneo.'}`
+                  : item.status === 'processing'
+                    ? 'Procesando con IA…'
+                    : 'Pendiente de IA: se transcribirá al recuperar la conexión.'}
+              </span>
+              {item.status === 'failed' && (
+                <span className="flex shrink-0 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void reintentarCola(noteId);
+                    }}
+                    className="rounded-full bg-acento px-3 py-1 text-xs text-white"
+                  >
+                    Reintentar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void descartarEscaneoPendiente(item.id);
+                    }}
+                    className="rounded-full border border-borde px-3 py-1 text-xs text-texto"
+                  >
+                    Descartar
+                  </button>
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <main ref={principal} className="flex-1 scroll-pb-20 overflow-y-auto px-4 py-4 pb-28">
         <input
@@ -999,6 +1077,8 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
         onCombinar={accionCombinar}
         onInsertarIgual={insertarIgual}
       />
+
+      {escaneando && <ScanSessionScreen noteId={noteId} onClose={() => setEscaneando(false)} />}
     </div>
   );
 }

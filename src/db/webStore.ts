@@ -78,5 +78,24 @@ export async function openWebStore(): Promise<NotesStore> {
       datos.blocks.push(...rows);
       persistir();
     },
+
+    async listAiQueue(): Promise<AiQueueRow[]> {
+      return [...datos.ai_queue].sort((a, b) => a.created_at - b.created_at);
+    },
+
+    async upsertAiQueue(row: AiQueueRow): Promise<void> {
+      const indice = datos.ai_queue.findIndex((item) => item.id === row.id);
+      if (indice >= 0) {
+        datos.ai_queue[indice] = row;
+      } else {
+        datos.ai_queue.push(row);
+      }
+      persistir();
+    },
+
+    async deleteAiQueue(id: string): Promise<void> {
+      datos.ai_queue = datos.ai_queue.filter((item) => item.id !== id);
+      persistir();
+    },
   };
 }

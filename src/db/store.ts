@@ -1,5 +1,5 @@
 import { Capacitor } from '@capacitor/core';
-import type { BlockRow, NoteRow } from '../types/note';
+import type { AiQueueRow, BlockRow, NoteRow } from '../types/note';
 
 export interface NotesStore {
   readonly kind: 'sqlite' | 'web';
@@ -8,6 +8,9 @@ export interface NotesStore {
   getBlocks(noteId: string): Promise<BlockRow[]>;
   getAllBlocks(): Promise<BlockRow[]>;
   replaceBlocks(noteId: string, rows: BlockRow[]): Promise<void>;
+  listAiQueue(): Promise<AiQueueRow[]>;
+  upsertAiQueue(row: AiQueueRow): Promise<void>;
+  deleteAiQueue(id: string): Promise<void>;
 }
 
 export async function openStore(): Promise<NotesStore> {

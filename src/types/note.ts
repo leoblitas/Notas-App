@@ -103,6 +103,7 @@ export interface DividerBlockContent {
 export interface OriginalScanAccordionContent {
   imageUris: string[];
   collapsed: boolean;
+  queueId?: string | null;
 }
 
 export interface BlockContentMap {
