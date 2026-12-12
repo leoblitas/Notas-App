@@ -46,6 +46,10 @@ export async function openWebStore(): Promise<NotesStore> {
         .sort((a, b) => b.updated_at - a.updated_at);
     },
 
+    async listAllNotes(): Promise<NoteRow[]> {
+      return [...datos.notes].sort((a, b) => b.updated_at - a.updated_at);
+    },
+
     async upsertNote(row: NoteRow): Promise<void> {
       const indice = datos.notes.findIndex((nota) => nota.id === row.id);
       if (indice >= 0) {

@@ -40,6 +40,7 @@ import {
 import type { Rango } from '../lib/tableOps';
 import { plainTextToHtml } from '../lib/text';
 import { descartarEscaneoPendiente, reintentarCola } from '../services/aiQueueService';
+import { exportarNotaAPdf } from '../services/pdfExportService';
 import { loadBlocks, saveBlocks, subscribeBlocks, updateNote } from '../services/notesService';
 import type {
   Block,
@@ -112,6 +113,8 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
   const [modoRango, setModoRango] = useState<string | null>(null);
   const [peticionSelectorTabla, setPeticionSelectorTabla] = useState(0);
   const [escaneando, setEscaneando] = useState(false);
+  const [menuAbierto, setMenuAbierto] = useState(false);
+  const [exportando, setExportando] = useState(false);
   const pendientesIa = useColaIa(noteId);
   const [historial] = useState(() => new HistorialBloques());
   const bloquesRef = useRef<Block[]>([]);
@@ -803,6 +806,24 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
     }
   }
 
+  function exportarPdf(): void {
+    setMenuAbierto(false);
+    if (!nota || exportando) {
+      return;
+    }
+    setExportando(true);
+    exportarNotaAPdf(nota, bloquesRef.current)
+      .catch((error: unknown) => {
+        const mensaje = error instanceof Error ? error.message : '';
+        if (/cancel/i.test(mensaje)) {
+          return;
+        }
+        console.error('No se pudo exportar la nota a PDF', error);
+        window.alert('No se pudo exportar la nota a PDF.');
+      })
+      .finally(() => setExportando(false));
+  }
+
   function confirmarEliminar(): void {
     if (window.confirm('¿Eliminar esta nota?')) {
       onDelete();
@@ -869,6 +890,34 @@ export default function NoteEditorScreen({ noteId, onClose, onDelete }: NoteEdit
           >
             Eliminar
           </button>
+          <div className="relative">
+            <button
+              type="button"
+              aria-label="Más opciones"
+              aria-haspopup="menu"
+              aria-expanded={menuAbierto}
+              onClick={() => setMenuAbierto((abierto) => !abierto)}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-superficie text-lg text-texto"
+            >
+              ⋯
+            </button>
+            {menuAbierto && (
+              <div
+                role="menu"
+                className="absolute right-0 top-full z-30 mt-1 w-48 rounded-lg border border-borde bg-fondo p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={exportando}
+                  onClick={exportarPdf}
+                  className="w-full rounded-md px-3 py-2 text-left text-sm text-texto disabled:opacity-50"
+                >
+                  {exportando ? 'Exportando…' : 'Exportar a PDF'}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 

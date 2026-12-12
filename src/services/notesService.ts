@@ -4,7 +4,7 @@ import { createKeyedDebouncer } from '../lib/debounce';
 import { newId } from '../lib/ids';
 import { SearchIndex } from '../lib/search';
 import { blockFromRow, blockToRow, noteFromRow, noteToRow } from '../types/note';
-import type { Block, Note } from '../types/note';
+import type { Block, BlockRow, Note, NoteRow } from '../types/note';
 
 export const AUTOSAVE_DELAY_MS = 300;
 
@@ -313,6 +313,88 @@ export function saveBlocks(noteId: string, bloques: Block[]): void {
   touchNote(actual, {});
   saver.schedule(noteId);
   emit();
+}
+
+export interface CambioRemoto {
+  row: NoteRow;
+  blocks: BlockRow[];
+}
+
+export interface ResultadoAplicacion {
+  aplicadas: number;
+  omitidas: number;
+}
+
+export async function aplicarSincronizacion(
+  remotos: CambioRemoto[],
+  confirmadas: Array<{ id: string; updatedAt: number }>,
+  base: Map<string, number>,
+): Promise<ResultadoAplicacion> {
+  await initNotes();
+  let aplicadas = 0;
+  let omitidas = 0;
+
+  for (const remoto of remotos) {
+    const id = remoto.row.id;
+    const actual = notesById.get(id);
+    const hayEdicionPendiente = dirtyNotes.has(id) || dirtyBlocks.has(id);
+    if (hayEdicionPendiente || (actual !== undefined && actual.updatedAt !== base.get(id))) {
+      omitidas += 1;
+      continue;
+    }
+
+    const fila: NoteRow = { ...remoto.row, sync_status: 'synced' };
+    const bloques = remoto.blocks.map((bloque) => ({ ...bloque, note_id: id }));
+
+    if (fila.deleted_at !== null) {
+      saver.cancel(id);
+      notesById.delete(id);
+      blocksByNote.delete(id);
+      searchIndex.remove(id);
+      enqueue(async () => {
+        if (store) {
+          await store.upsertNote(fila);
+          await store.replaceBlocks(id, []);
+        }
+      });
+    } else {
+      const nota = noteFromRow(fila);
+      const parseados = parseBlocks(bloques);
+      notesById.set(id, nota);
+      searchIndex.setMeta(id, nota.title, nota.tags);
+      searchIndex.setBody(id, parseados);
+      if (blocksByNote.has(id)) {
+        blocksByNote.set(id, parseados);
+      }
+      enqueue(async () => {
+        if (store) {
+          await store.upsertNote(fila);
+          await store.replaceBlocks(id, bloques);
+        }
+      });
+      blockListeners.get(id)?.forEach((listener) => listener());
+    }
+    aplicadas += 1;
+  }
+
+  for (const confirmada of confirmadas) {
+    const actual = notesById.get(confirmada.id);
+    if (!actual || actual.updatedAt !== confirmada.updatedAt || actual.syncStatus === 'synced') {
+      continue;
+    }
+    const sincronizada: Note = { ...actual, syncStatus: 'synced' };
+    notesById.set(confirmada.id, sincronizada);
+    const fila = noteToRow(sincronizada);
+    enqueue(async () => {
+      if (store) {
+        await store.upsertNote(fila);
+      }
+    });
+  }
+
+  emit();
+  await writeQueue;
+  return { aplicadas, omitidas };
 }
 
 function isNoteEmpty(noteId: string): boolean {

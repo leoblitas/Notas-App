@@ -63,6 +63,22 @@ export const COLORES_ACENTO: ReadonlyArray<{ nombre: string; valor: string }> = 
 const CLAVE_AJUSTES = 'apuntes.ajustes';
 const CLAVE_GEMINI = 'apuntes.gemini_api_key';
 const CLAVE_GEMINI_MODELO = 'apuntes.gemini_model';
+const CLAVE_GOOGLE_CLIENT_ID = 'apuntes.google_web_client_id';
+const CLAVE_ESTADO_DRIVE = 'apuntes.drive_state';
+
+export interface EstadoDrive {
+  conectado: boolean;
+  email: string;
+  ultimaSincronizacion: number | null;
+  ultimoError: string | null;
+}
+
+export const ESTADO_DRIVE_INICIAL: EstadoDrive = {
+  conectado: false,
+  email: '',
+  ultimaSincronizacion: null,
+  ultimoError: null,
+};
 
 export const MODELO_GEMINI_POR_DEFECTO = 'gemini-3.5-flash';
 const CLAVE_CACHE_LOCAL = 'apuntes.ajustes.cache';
@@ -151,6 +167,53 @@ export async function leerGeminiApiKey(): Promise<string> {
   } catch (error) {
     console.error('No se pudo leer la API Key de Gemini', error);
     return '';
+  }
+}
+
+export async function leerGoogleClientId(): Promise<string> {
+  try {
+    const { value } = await Preferences.get({ key: CLAVE_GOOGLE_CLIENT_ID });
+    return (value ?? '').trim();
+  } catch (error) {
+    console.error('No se pudo leer el Client ID de Google', error);
+    return '';
+  }
+}
+
+export async function guardarGoogleClientId(clientId: string): Promise<void> {
+  const limpio = clientId.trim();
+  if (limpio === '') {
+    await Preferences.remove({ key: CLAVE_GOOGLE_CLIENT_ID });
+    return;
+  }
+  await Preferences.set({ key: CLAVE_GOOGLE_CLIENT_ID, value: limpio });
+}
+
+export async function leerEstadoDrive(): Promise<EstadoDrive> {
+  try {
+    const { value } = await Preferences.get({ key: CLAVE_ESTADO_DRIVE });
+    if (value === null) {
+      return { ...ESTADO_DRIVE_INICIAL };
+    }
+    const crudo = JSON.parse(value) as Partial<EstadoDrive>;
+    return {
+      conectado: crudo.conectado === true,
+      email: typeof crudo.email === 'string' ? crudo.email : '',
+      ultimaSincronizacion:
+        typeof crudo.ultimaSincronizacion === 'number' ? crudo.ultimaSincronizacion : null,
+      ultimoError: typeof crudo.ultimoError === 'string' ? crudo.ultimoError : null,
+    };
+  } catch (error) {
+    console.error('No se pudo leer el estado de Drive', error);
+    return { ...ESTADO_DRIVE_INICIAL };
+  }
+}
+
+export async function guardarEstadoDrive(estado: EstadoDrive): Promise<void> {
+  try {
+    await Preferences.set({ key: CLAVE_ESTADO_DRIVE, value: JSON.stringify(estado) });
+  } catch (error) {
+    console.error('No se pudo guardar el estado de Drive', error);
   }
 }
 

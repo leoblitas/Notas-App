@@ -4,6 +4,7 @@ import type { AiQueueRow, BlockRow, NoteRow } from '../types/note';
 export interface NotesStore {
   readonly kind: 'sqlite' | 'web';
   listNotes(): Promise<NoteRow[]>;
+  listAllNotes(): Promise<NoteRow[]>;
   upsertNote(row: NoteRow): Promise<void>;
   getBlocks(noteId: string): Promise<BlockRow[]>;
   getAllBlocks(): Promise<BlockRow[]>;

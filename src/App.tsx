@@ -4,15 +4,20 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import NoteEditorScreen from './components/NoteEditorScreen';
 import NoteListScreen from './components/NoteListScreen';
 import SettingsScreen from './components/SettingsScreen';
+import ShareReceiveModal from './components/ShareReceiveModal';
 import { iniciarAjustes } from './hooks/useSettings';
 import { consumirAtras } from './lib/backStack';
 import { iniciarColaIa } from './services/aiQueueService';
+import { iniciarSyncDrive } from './services/driveSyncService';
 import { registrarDisparadoresMedia } from './services/imageService';
+import { escucharCompartidos } from './services/shareReceiverService';
+import type { ContenidoCompartido } from './services/shareReceiverService';
 import { deleteNote, finishEditing, flushPendingSaves, initNotes } from './services/notesService';
 
 export default function App() {
   const [noteAbiertaId, setNoteAbiertaId] = useState<string | null>(null);
   const [ajustesAbiertos, setAjustesAbiertos] = useState(false);
+  const [compartido, setCompartido] = useState<ContenidoCompartido | null>(null);
   const noteAbiertaRef = useRef<string | null>(null);
   const ajustesAbiertosRef = useRef(false);
 
@@ -60,6 +65,20 @@ export default function App() {
   }, []);
 
   useEffect(() => registrarDisparadoresMedia(), []);
+
+  useEffect(() => {
+    void escucharCompartidos(setCompartido).catch((error: unknown) => {
+      console.error('No se pudo activar la recepción de contenido compartido', error);
+    });
+  }, []);
+
+  useEffect(() => {
+    void initNotes()
+      .then(() => iniciarSyncDrive())
+      .catch((error: unknown) => {
+        console.error('No se pudo iniciar la sincronización con Drive', error);
+      });
+  }, []);
 
   useEffect(() => {
     void iniciarColaIa().catch((error: unknown) => {
@@ -144,6 +163,17 @@ export default function App() {
         />
       )}
       {ajustesAbiertos && <SettingsScreen onClose={cerrarAjustes} />}
+      {compartido !== null && (
+        <ShareReceiveModal
+          contenido={compartido}
+          onCerrar={() => setCompartido(null)}
+          onTerminado={(noteId) => {
+            setCompartido(null);
+            cerrarAjustes();
+            abrirNota(noteId);
+          }}
+        />
+      )}
     </>
   );
 }

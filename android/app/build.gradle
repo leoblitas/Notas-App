@@ -1,8 +1,24 @@
 apply plugin: 'com.android.application'
 
+def keystoreFile = System.getenv("KEYSTORE_FILE")
+def tieneFirmaRelease = keystoreFile != null && !keystoreFile.isEmpty() && file(keystoreFile).exists()
+if (!tieneFirmaRelease) {
+    logger.warn("KEYSTORE_FILE no está definido o no existe: el APK release se firmará con la clave de depuración.")
+}
+
 android {
     namespace "com.apuntes.app"
     compileSdk rootProject.ext.compileSdkVersion
+    signingConfigs {
+        release {
+            if (tieneFirmaRelease) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
     defaultConfig {
         applicationId "com.apuntes.app"
         minSdkVersion rootProject.ext.minSdkVersion
@@ -18,6 +34,7 @@ android {
     }
     buildTypes {
         release {
+            signingConfig tieneFirmaRelease ? signingConfigs.release : signingConfigs.debug
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

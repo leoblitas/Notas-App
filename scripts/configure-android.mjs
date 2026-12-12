@@ -88,6 +88,26 @@ const INTENT_COMPARTIR = `
             </intent-filter>
 `;
 
+const INTENT_MULTIPLE_TEXTO = `
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+`;
+
+const BLOQUE_FIRMA = `    signingConfigs {
+        release {
+            if (tieneFirmaRelease) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
+            }
+        }
+    }
+`;
+
 const RUTAS_FILE_PROVIDER = `<?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
@@ -122,6 +142,38 @@ function configurarFileProvider() {
   escribir(join(carpeta, 'file_paths.xml'), RUTAS_FILE_PROVIDER);
 }
 
+function configurarFirma() {
+  const ruta = join(android, 'app', 'build.gradle');
+  let texto = leer(ruta);
+
+  if (!texto.includes('def tieneFirmaRelease')) {
+    texto = texto.replace(
+      "apply plugin: 'com.android.application'\n",
+      `apply plugin: 'com.android.application'
+
+def keystoreFile = System.getenv("KEYSTORE_FILE")
+def tieneFirmaRelease = keystoreFile != null && !keystoreFile.isEmpty() && file(keystoreFile).exists()
+if (!tieneFirmaRelease) {
+    logger.warn("KEYSTORE_FILE no está definido o no existe: el APK release se firmará con la clave de depuración.")
+}
+`,
+    );
+  }
+
+  if (!texto.includes('signingConfigs {')) {
+    texto = texto.replace(/(\n\s*defaultConfig \{)/, `\n${BLOQUE_FIRMA}$1`);
+  }
+
+  if (!texto.includes('signingConfig tieneFirmaRelease')) {
+    texto = texto.replace(
+      /(buildTypes \{\s*release \{)/,
+      '$1\n            signingConfig tieneFirmaRelease ? signingConfigs.release : signingConfigs.debug',
+    );
+  }
+
+  escribir(ruta, texto);
+}
+
 function configurarManifest() {
   const ruta = join(android, 'app', 'src', 'main', 'AndroidManifest.xml');
   let texto = leer(ruta);
@@ -138,6 +190,10 @@ function configurarManifest() {
 
   if (!texto.includes('android.intent.action.SEND"')) {
     texto = texto.replace(/(\s*)<\/activity>/, `\n${INTENT_COMPARTIR}$1</activity>`);
+  }
+
+  if (!/SEND_MULTIPLE[\s\S]*?text\/plain/.test(texto)) {
+    texto = texto.replace(/(\s*)<\/activity>/, `\n${INTENT_MULTIPLE_TEXTO}$1</activity>`);
   }
 
   if (!texto.includes('android.media.action.IMAGE_CAPTURE')) {
@@ -160,8 +216,9 @@ configurarGradleRaiz();
 configurarWrapper();
 configurarGradleProperties();
 configurarFileProvider();
+configurarFirma();
 configurarManifest();
 
 console.log(
-  'Android configurado: minSdk 24, compileSdk 35, targetSdk 35, permisos, cámara, FileProvider e intents de compartir.',
+  'Android configurado: minSdk 24, compileSdk 35, targetSdk 35, permisos, cámara, FileProvider e intents de compartir y firma release.',
 );

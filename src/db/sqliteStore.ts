@@ -79,6 +79,11 @@ export async function openSqliteStore(): Promise<NotesStore> {
       return (resultado.values ?? []) as NoteRow[];
     },
 
+    async listAllNotes(): Promise<NoteRow[]> {
+      const resultado = await db.query('SELECT * FROM notes ORDER BY updated_at DESC');
+      return (resultado.values ?? []) as NoteRow[];
+    },
+
     async upsertNote(row: NoteRow): Promise<void> {
       await db.run(UPSERT_NOTE_SQL, noteValues(row), false);
     },

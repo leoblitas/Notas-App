@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { actualizarAjustes, useAjustes } from '../hooks/useSettings';
+import { useSyncDrive } from '../hooks/useSyncDrive';
 import {
   COLORES_ACENTO,
   INTERLINEADO_MAX,
@@ -13,9 +14,17 @@ import {
   MODELO_GEMINI_POR_DEFECTO,
   guardarGeminiApiKey,
   guardarGeminiModelo,
+  guardarGoogleClientId,
   leerGeminiApiKey,
   leerGeminiModelo,
+  leerGoogleClientId,
 } from '../lib/settings';
+import {
+  conectarGoogle,
+  desconectarGoogle,
+  reiniciarClienteGoogle,
+  sincronizarAhora,
+} from '../services/driveSyncService';
 
 interface SettingsScreenProps {
   onClose: () => void;
@@ -36,6 +45,9 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
   const [claveGuardada, setClaveGuardada] = useState(false);
   const [claveVisible, setClaveVisible] = useState(false);
   const [mensajeClave, setMensajeClave] = useState<string | null>(null);
+  const sync = useSyncDrive();
+  const [clientId, setClientId] = useState('');
+  const [mensajeClientId, setMensajeClientId] = useState<string | null>(null);
   const [modelo, setModelo] = useState(MODELO_GEMINI_POR_DEFECTO);
   const [mensajeModelo, setMensajeModelo] = useState<string | null>(null);
 
@@ -47,6 +59,11 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
         setClaveGuardada(valor !== '');
       }
     });
+    void leerGoogleClientId().then((valor) => {
+      if (!cancelado) {
+        setClientId(valor);
+      }
+    });
     void leerGeminiModelo().then((valor) => {
       if (!cancelado) {
         setModelo(valor);
@@ -56,6 +73,31 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
       cancelado = true;
     };
   }, []);
+
+  async function guardarClientId(): Promise<void> {
+    try {
+      await guardarGoogleClientId(clientId);
+      reiniciarClienteGoogle();
+      setClientId(clientId.trim());
+      setMensajeClientId(
+        clientId.trim() === '' ? 'Client ID eliminado.' : 'Client ID guardado en este dispositivo.',
+      );
+    } catch (error) {
+      console.error('No se pudo guardar el Client ID', error);
+      setMensajeClientId('No se pudo guardar el Client ID. Inténtalo de nuevo.');
+    }
+  }
+
+  function textoUltimaSincronizacion(): string {
+    if (sync.ultimaSincronizacion === null) {
+      return 'Todavía no se ha sincronizado.';
+    }
+    const fecha = new Intl.DateTimeFormat('es', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(new Date(sync.ultimaSincronizacion));
+    return `Última sincronización: ${fecha}.`;
+  }
 
   async function guardarModelo(restablecer: boolean): Promise<void> {
     try {
@@ -330,6 +372,105 @@ export default function SettingsScreen({ onClose }: SettingsScreenProps) {
           <p className="mt-3 text-xs text-suave">
             La clave se guarda solo en las preferencias locales de este dispositivo y se usa
             únicamente para llamar a Gemini directamente desde la aplicación.
+          </p>
+        </Seccion>
+
+        <Seccion titulo="Copia de seguridad en Google Drive">
+          <label className="block text-sm text-texto">
+            Google Web Client ID
+            <input
+              type="text"
+              value={clientId}
+              onChange={(evento) => {
+                setClientId(evento.target.value);
+                setMensajeClientId(null);
+              }}
+              placeholder="123456-abc.apps.googleusercontent.com"
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              enterKeyHint="done"
+              className="mt-2 w-full rounded-lg border border-borde bg-superficie px-3 py-2 text-texto outline-none placeholder:text-suave"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              void guardarClientId();
+            }}
+            className="mt-3 rounded-full bg-acento px-4 py-2 text-sm text-white"
+          >
+            Guardar Client ID
+          </button>
+          {mensajeClientId !== null && (
+            <p role="status" className="mt-2 text-sm text-suave">
+              {mensajeClientId}
+            </p>
+          )}
+
+          <div className="mt-5 rounded-lg border border-borde bg-superficie p-3 text-sm text-texto">
+            <p>
+              {sync.conectado
+                ? `Cuenta conectada${sync.email !== '' ? `: ${sync.email}` : '.'}`
+                : 'No hay ninguna cuenta de Google conectada.'}
+            </p>
+            <p className="mt-1 text-suave">{textoUltimaSincronizacion()}</p>
+            {sync.sincronizando && (
+              <p role="status" className="mt-1 text-suave">
+                {sync.progreso !== '' ? sync.progreso : 'Sincronizando…'}
+              </p>
+            )}
+            {sync.ultimoError !== null && (
+              <p role="alert" className="mt-1 text-texto">
+                Error: {sync.ultimoError}
+              </p>
+            )}
+          </div>
+
+          <div className="mt-3 flex flex-wrap gap-2">
+            {sync.conectado ? (
+              <>
+                <button
+                  type="button"
+                  disabled={sync.sincronizando}
+                  onClick={() => {
+                    void sincronizarAhora('manual');
+                  }}
+                  className="rounded-full bg-acento px-4 py-2 text-sm text-white disabled:opacity-50"
+                >
+                  Sincronizar ahora
+                </button>
+                <button
+                  type="button"
+                  disabled={sync.sincronizando}
+                  onClick={() => {
+                    void desconectarGoogle();
+                  }}
+                  className="rounded-full border border-borde px-4 py-2 text-sm text-texto disabled:opacity-50"
+                >
+                  Desconectar cuenta
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={sync.sincronizando}
+                onClick={() => {
+                  void conectarGoogle();
+                }}
+                className="rounded-full bg-acento px-4 py-2 text-sm text-white disabled:opacity-50"
+              >
+                Conectar cuenta de Google
+              </button>
+            )}
+          </div>
+
+          <p className="mt-3 text-xs text-suave">
+            Las notas y las imágenes se respaldan en la carpeta ApuntesApp_Backup de tu Drive. La app
+            solo ve los archivos que ella misma crea (permiso drive.file). Se sincroniza al abrir la
+            app y al recuperar la conexión; si una nota se editó en dos lugares, prevalece la edición
+            más reciente. Para obtener el Client ID crea en Google Cloud un cliente OAuth «Aplicación
+            web» y otro «Android» con el paquete com.apuntes.app y la huella SHA-1 de tu keystore.
           </p>
         </Seccion>
       </main>
